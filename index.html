@@ -1,5 +1,5 @@
 <!--
-  Simulador de Grade SIGAA - UNIFEI
+  Simulador de Grade SIGAA - UNIFEI 
   Copyright (c) 2026. Todos os direitos reservados.
 -->
 <!DOCTYPE html>
@@ -147,6 +147,11 @@
     input.field-err { border-color: var(--danger); }
     input:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
     select:disabled { opacity: 0.65; cursor: not-allowed; }
+    button:disabled, select:disabled, input:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+      pointer-events: none;
+    }
     .row-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; }
     .turma-builder {
       margin-top: 6px; padding: 5px 7px; border-radius: 7px;
@@ -181,6 +186,12 @@
       display: none; flex-shrink: 0;
     }
     .form-error.show { display: block; }
+    .edit-banner {
+      margin-top: 4px; padding: 4px 8px; border-radius: 6px; font-size: 0.7rem; font-weight: 600;
+      background: var(--preview-bg); color: var(--preview-text); border: 1px solid var(--primary);
+      display: none; flex-shrink: 0;
+    }
+    .edit-banner.show { display: block; }
     button.main-btn {
       margin-top: 5px; padding: 5px 10px; border: none; border-radius: 7px;
       background: var(--primary); color: white; font-weight: 600; font-size: 0.76rem; cursor: pointer; width: 100%;
@@ -210,6 +221,11 @@
       flex-shrink: 0;
     }
     .subject-item.inactive { opacity: 0.5; }
+    .subject-item.dimmed { opacity: 0.35; pointer-events: none; }
+    .subject-item.editing {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.25);
+    }
     .subject-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .subject-info { flex: 1; min-width: 0; }
     .subject-title { font-weight: 600; font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -223,6 +239,12 @@
     .prio-baixa { background: rgba(16,185,129,0.2); color: var(--ok-soft-text); }
     .lab-badge { background: var(--lab-bg); color: var(--lab-text); }
     .turma-select { margin-top: 3px; padding: 2px 5px; font-size: 0.7rem; background: var(--card); }
+    .item-actions { display: flex; gap: 4px; flex-shrink: 0; }
+    .edit-btn {
+      width: auto; margin: 0; padding: 1px 5px; background: transparent; font-size: 0.7rem;
+      color: var(--primary); border: 1px solid var(--primary); border-radius: 5px; cursor: pointer;
+    }
+    .edit-btn:hover { background: var(--primary); color: white; }
     .del-btn {
       width: auto; margin: 0; padding: 1px 5px; background: transparent; font-size: 0.7rem;
       color: var(--danger-soft-text); border: 1px solid var(--danger); border-radius: 5px; cursor: pointer;
@@ -328,6 +350,10 @@
     <div class="card sidebar-card">
       <h2>📚 Adicionar/Remover Disciplinas</h2>
 
+      <div id="editBanner" class="edit-banner" role="status">
+        ✏️ Modo de edição ativo: salve ou cancele para liberar as outras opções.
+      </div>
+
       <div class="row-2">
         <div>
           <label>Código <span class="req-star">*</span></label>
@@ -370,10 +396,11 @@
 
       <div id="formError" class="form-error" role="alert"></div>
 
-      <button class="main-btn" onclick="addSubject()">+ Salvar Disciplina</button>
+      <button id="saveSubjectBtn" class="main-btn" onclick="addSubject()">+ Salvar Disciplina</button>
+      <button id="cancelEditBtn" class="main-btn btn-secondary" style="display:none; margin-top:4px;" onclick="cancelEdit()">Cancelar edição</button>
       <div class="btn-row">
-        <button class="main-btn btn-smart" onclick="autoResolve()">✨ Auto-encaixar por Peso</button>
-        <button class="main-btn btn-secondary" onclick="openClearModal()">Limpar</button>
+        <button id="autoResolveBtn" class="main-btn btn-smart" onclick="autoResolve()">✨ Auto-encaixar por Peso</button>
+        <button id="clearAllBtn" class="main-btn btn-secondary" onclick="openClearModal()">Limpar</button>
       </div>
 
       <div class="subject-list" id="subjectList"></div>
@@ -385,11 +412,11 @@
         <h2>🗓️ Grade Semanal</h2>
         <div class="export-bar">
           <button type="button" class="action-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Alternar tema claro/escuro">☀️ Claro</button>
-          <button type="button" class="action-btn" onclick="exportCSV()">📊 Exportar CSV</button>
-          <button type="button" class="action-btn" onclick="triggerImportCSV()">📥 Importar CSV</button>
+          <button type="button" class="action-btn" id="exportCsvBtn" onclick="exportCSV()">📊 Exportar CSV</button>
+          <button type="button" class="action-btn" id="importCsvBtn" onclick="triggerImportCSV()">📥 Importar CSV</button>
           <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" onchange="importCSV(event)" />
-          <button type="button" class="action-btn" onclick="exportJSON()">💾 Exportar JSON</button>
-          <button type="button" class="action-btn" onclick="triggerImportJSON()">📂 Importar JSON</button>
+          <button type="button" class="action-btn" id="exportJsonBtn" onclick="exportJSON()">💾 Exportar JSON</button>
+          <button type="button" class="action-btn" id="importJsonBtn" onclick="triggerImportJSON()">📂 Importar JSON</button>
           <input type="file" id="jsonFileInput" accept=".json,application/json" style="display:none" onchange="importJSON(event)" />
         </div>
       </div>
@@ -534,6 +561,36 @@
     }
 
     var turmaDrafts = [{ label: 'T01', schedule: '' }];
+    var editingSubjectId = null;
+
+    function escapeHtml(val) {
+      return String(val == null ? '' : val)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    function syncEditFocusState() {
+      var isEditing = editingSubjectId !== null;
+      var banner = document.getElementById('editBanner');
+      if (banner) banner.classList.toggle('show', isEditing);
+
+      var lockedIds = [
+        'autoResolveBtn',
+        'clearAllBtn',
+        'themeToggleBtn',
+        'exportCsvBtn',
+        'importCsvBtn',
+        'exportJsonBtn',
+        'importJsonBtn'
+      ];
+      for (var i = 0; i < lockedIds.length; i++) {
+        var el = document.getElementById(lockedIds[i]);
+        if (el) el.disabled = isEditing;
+      }
+    }
 
     function showFormError(msg) {
       var el = document.getElementById('formError');
@@ -586,8 +643,8 @@
       for (var i = 0; i < turmaDrafts.length; i++) {
         html +=
           '<div class="turma-row">' +
-            '<input value="' + turmaDrafts[i].label + '" placeholder="T0' + (i + 1) + '" oninput="updateDraft(' + i + ', \'label\', this.value)" />' +
-            '<input value="' + turmaDrafts[i].schedule + '" placeholder="Horário (ex: 2T12 / 45M23 / 3T12 5T34)" oninput="updateDraft(' + i + ', \'schedule\', this.value)" />' +
+            '<input value="' + escapeHtml(turmaDrafts[i].label) + '" placeholder="T0' + (i + 1) + '" oninput="updateDraft(' + i + ', \'label\', this.value)" />' +
+            '<input value="' + escapeHtml(turmaDrafts[i].schedule) + '" placeholder="Horário (ex: 2T12 / 45M23 / 3T12 5T34)" oninput="updateDraft(' + i + ', \'schedule\', this.value)" />' +
             (turmaDrafts.length > 1
               ? '<button type="button" class="mini-btn danger" onclick="removeTurmaInput(' + i + ')">✕</button>'
               : '<span></span>') +
@@ -711,6 +768,61 @@
       localStorage.setItem('unifei_grade_v4', JSON.stringify(subjects));
     }
 
+    function editSubject(id) {
+      if (editingSubjectId !== null) return;
+      var target = null;
+      for (var i = 0; i < subjects.length; i++) {
+        if (subjects[i].id === id) {
+          target = subjects[i];
+          break;
+        }
+      }
+      if (!target) return;
+
+      editingSubjectId = target.id;
+      document.getElementById('code').value = target.code || '';
+      document.getElementById('kind').value = target.kind || 'teo';
+      document.getElementById('name').value = target.name || '';
+      document.getElementById('category').value = target.category || 'obr';
+      syncPriorityOptions();
+      if ((target.category || 'obr') === 'obr') {
+        document.getElementById('priorityLevel').value = target.priorityLevel || 'media';
+      }
+
+      turmaDrafts = target.offers.map(function(of) {
+        return { label: of.label, schedule: of.schedule };
+      });
+      renderTurmaInputs();
+      clearFormError();
+      document.getElementById('code').classList.remove('field-err');
+      document.getElementById('name').classList.remove('field-err');
+
+      document.getElementById('saveSubjectBtn').textContent = '💾 Salvar Alterações';
+      document.getElementById('cancelEditBtn').style.display = 'block';
+      syncEditFocusState();
+      document.getElementById('code').focus();
+      render();
+    }
+
+    function cancelEdit() {
+      editingSubjectId = null;
+      document.getElementById('code').value = '';
+      document.getElementById('name').value = '';
+      document.getElementById('kind').value = 'teo';
+      document.getElementById('category').value = 'obr';
+      syncPriorityOptions();
+      turmaDrafts = [{ label: 'T01', schedule: '' }];
+      renderTurmaInputs();
+      clearFormError();
+      document.getElementById('code').classList.remove('field-err');
+      document.getElementById('name').classList.remove('field-err');
+
+      document.getElementById('saveSubjectBtn').textContent = '+ Salvar Disciplina';
+      document.getElementById('cancelEditBtn').style.display = 'none';
+      syncEditFocusState();
+      render();
+    }
+
     function addSubject() {
       var codeInput = document.getElementById('code');
       var nameInput = document.getElementById('name');
@@ -759,6 +871,26 @@
         return;
       }
 
+      if (editingSubjectId !== null) {
+        for (var j = 0; j < subjects.length; j++) {
+          if (subjects[j].id === editingSubjectId) {
+            subjects[j].code = code;
+            subjects[j].kind = kind;
+            subjects[j].name = name;
+            subjects[j].category = category;
+            subjects[j].priorityLevel = priorityLevel;
+            subjects[j].offers = offerList;
+            if (subjects[j].selectedOfferIdx >= offerList.length) {
+              subjects[j].selectedOfferIdx = 0;
+            }
+            break;
+          }
+        }
+        save();
+        cancelEdit();
+        return;
+      }
+
       subjects.push({
         id: Date.now(),
         code: code,
@@ -780,6 +912,7 @@
     }
 
     function toggleSubject(id) {
+      if (editingSubjectId !== null) return;
       for (var i = 0; i < subjects.length; i++) {
         if (subjects[i].id === id) {
           subjects[i].active = !subjects[i].active;
@@ -791,6 +924,7 @@
     }
 
     function changeOffer(id, idx) {
+      if (editingSubjectId !== null) return;
       for (var i = 0; i < subjects.length; i++) {
         if (subjects[i].id === id) {
           subjects[i].selectedOfferIdx = Number(idx);
@@ -802,12 +936,14 @@
     }
 
     function deleteSubject(id) {
+      if (editingSubjectId !== null) return;
       subjects = subjects.filter(function(x) { return x.id !== id; });
       save();
       render();
     }
 
     function openClearModal() {
+      if (editingSubjectId !== null) return;
       var desc = document.getElementById('clearModalDesc');
       if (!subjects.length) {
         desc.textContent = 'Não há nenhuma disciplina cadastrada no momento.';
@@ -830,7 +966,7 @@
     function confirmClearAll() {
       subjects = [];
       save();
-      render();
+      cancelEdit();
       closeClearModal();
     }
 
@@ -900,6 +1036,7 @@
     });
 
     function autoResolve() {
+      if (editingSubjectId !== null) return;
       var sorted = subjects.slice().sort(function(a, b) {
         var wa = getWeight(a);
         var wb = getWeight(b);
@@ -998,6 +1135,7 @@
     }
 
     function exportCSV() {
+      if (editingSubjectId !== null) return;
       var cellMap = buildCellMap();
       var activeSubjects = subjects.filter(function(s) { return s.active; });
 
@@ -1266,6 +1404,7 @@
     }
 
     function triggerImportCSV() {
+      if (editingSubjectId !== null) return;
       document.getElementById('csvFileInput').value = '';
       document.getElementById('csvFileInput').click();
     }
@@ -1280,6 +1419,10 @@
           openNoticeModal('⚠️ Erro ao importar CSV', res.error);
           return;
         }
+        editingSubjectId = null;
+        document.getElementById('saveSubjectBtn').textContent = '+ Salvar Disciplina';
+        document.getElementById('cancelEditBtn').style.display = 'none';
+        syncEditFocusState();
         subjects = res.subjects;
         save();
         render();
@@ -1289,6 +1432,7 @@
     }
 
     function exportJSON() {
+      if (editingSubjectId !== null) return;
       var payload = JSON.stringify({
         exportedAt: new Date().toISOString(),
         subjects: subjects
@@ -1298,6 +1442,7 @@
     }
 
     function triggerImportJSON() {
+      if (editingSubjectId !== null) return;
       document.getElementById('jsonFileInput').value = '';
       document.getElementById('jsonFileInput').click();
     }
@@ -1314,6 +1459,10 @@
             openNoticeModal('⚠️ Arquivo JSON inválido', 'Não foi possível encontrar a lista de disciplinas no arquivo JSON.');
             return;
           }
+          editingSubjectId = null;
+          document.getElementById('saveSubjectBtn').textContent = '+ Salvar Disciplina';
+          document.getElementById('cancelEditBtn').style.display = 'none';
+          syncEditFocusState();
           subjects = list;
           save();
           render();
@@ -1326,6 +1475,8 @@
     }
 
     function render() {
+      syncEditFocusState();
+      var isEditing = editingSubjectId !== null;
       var listEl = document.getElementById('subjectList');
       var listHtml = '';
       var activeCount = 0;
@@ -1336,35 +1487,41 @@
         var activeOffer = s.offers[s.selectedOfferIdx] || s.offers[0];
         var isObr = (s.category || 'obr') === 'obr';
         var pLvl = s.priorityLevel || 'media';
+        var isCurrentEdit = editingSubjectId === s.id;
+        var editCls = isCurrentEdit ? ' editing' : (isEditing ? ' dimmed' : '');
+        var disabledAttr = isEditing ? ' disabled' : '';
 
         var turmaControl = '';
         if (s.offers.length > 1) {
           var opts = s.offers.map(function(of, idx) {
             var sel = idx === s.selectedOfferIdx ? 'selected' : '';
-            return '<option value="' + idx + '" ' + sel + '>Turma ' + of.label + ' (' + of.schedule + ')</option>';
+            return '<option value="' + idx + '" ' + sel + '>Turma ' + escapeHtml(of.label) + ' (' + escapeHtml(of.schedule) + ')</option>';
           }).join('');
-          turmaControl = '<select class="turma-select" onchange="changeOffer(' + s.id + ', this.value)">' + opts + '</select>';
+          turmaControl = '<select class="turma-select"' + disabledAttr + ' onchange="changeOffer(' + s.id + ', this.value)">' + opts + '</select>';
         } else {
-          turmaControl = '<div class="subject-meta">Turma única: <strong>' + activeOffer.label + ' (' + activeOffer.schedule + ')</strong></div>';
+          turmaControl = '<div class="subject-meta">Turma única: <strong>' + escapeHtml(activeOffer.label) + ' (' + escapeHtml(activeOffer.schedule) + ')</strong></div>';
         }
 
         var prioBadge = isObr
-          ? '<span class="badge prio-' + pLvl + '">' + getPriorityLabel(s) + '</span>'
+          ? '<span class="badge prio-' + pLvl + '">' + escapeHtml(getPriorityLabel(s)) + '</span>'
           : '';
 
         listHtml +=
-          '<div class="subject-item ' + (s.active ? '' : 'inactive') + '">' +
+          '<div class="subject-item ' + (s.active ? '' : 'inactive') + editCls + '">' +
             '<div class="subject-top">' +
-              '<input type="checkbox" style="width:auto" ' + (s.active ? 'checked' : '') + ' onchange="toggleSubject(' + s.id + ')" />' +
+              '<input type="checkbox" style="width:auto"' + (s.active ? ' checked' : '') + disabledAttr + ' onchange="toggleSubject(' + s.id + ')" />' +
               '<div class="subject-info">' +
-                '<div class="subject-title">' + s.code + ' - ' + s.name + '</div>' +
+                '<div class="subject-title">' + escapeHtml(s.code) + ' - ' + escapeHtml(s.name) + '</div>' +
                 '<div class="subject-meta">' +
                   '<span class="badge ' + (isObr ? 'cat-obr' : 'cat-opt') + '">' + (isObr ? 'Obrigatória' : 'Optativa') + '</span>' +
                   prioBadge +
                   (s.kind === 'lab' ? '<span class="badge lab-badge">Lab (' + s.offers.length + ' turmas)</span>' : '') +
                 '</div>' +
               '</div>' +
-              '<button class="del-btn" onclick="deleteSubject(' + s.id + ')">✕</button>' +
+              '<div class="item-actions">' +
+                '<button class="edit-btn" title="Editar disciplina"' + disabledAttr + ' onclick="editSubject(' + s.id + ')">✏️</button>' +
+                '<button class="del-btn" title="Excluir disciplina"' + disabledAttr + ' onclick="deleteSubject(' + s.id + ')">✕</button>' +
+              '</div>' +
             '</div>' +
             turmaControl +
           '</div>';
@@ -1401,9 +1558,9 @@
             var isO = (en.subj.category || 'obr') === 'obr';
             var tag = isO ? 'Obrig. ' + getPriorityLabel(en.subj) : 'Optativa';
             var altTip = en.subj.offers.length > 1 ? ' [tem ' + en.subj.offers.length + ' turmas!]' : '';
-            return en.subj.code + ' (' + en.offer.label + ' • ' + tag + altTip + ')';
+            return escapeHtml(en.subj.code) + ' (' + escapeHtml(en.offer.label) + ' • ' + escapeHtml(tag) + escapeHtml(altTip) + ')';
           }).join(' ⚔️ ');
-          return '<li><strong>' + cf.day + ' (' + cf.slot + ')</strong>: ' + names + '</li>';
+          return '<li><strong>' + escapeHtml(cf.day) + ' (' + escapeHtml(cf.slot) + ')</strong>: ' + names + '</li>';
         }).join('');
         cBox.innerHTML =
           '<h3>🚨 Atenção: ' + conflicts.length + ' choque(s) de horário encontrado(s)!</h3>' +
@@ -1428,8 +1585,8 @@
           var isConflict = items.length > 1;
           var pills = items.map(function(en) {
             var labCls = en.subj.kind === 'lab' ? ' is-lab' : '';
-            var labelTag = en.subj.offers.length > 1 ? ' (' + en.offer.label + ')' : '';
-            return '<div class="cell-pill' + labCls + '" title="' + en.subj.name + ' - ' + en.offer.label + '">' + en.subj.code + labelTag + '</div>';
+            var labelTag = en.subj.offers.length > 1 ? ' (' + escapeHtml(en.offer.label) + ')' : '';
+            return '<div class="cell-pill' + labCls + '" title="' + escapeHtml(en.subj.name) + ' - ' + escapeHtml(en.offer.label) + '">' + escapeHtml(en.subj.code) + labelTag + '</div>';
           }).join('');
           html += '<td class="' + (isConflict ? 'conflict-cell' : '') + '">' + pills + '</td>';
         }
