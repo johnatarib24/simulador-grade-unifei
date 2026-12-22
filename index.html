@@ -156,6 +156,23 @@
       cursor: pointer;
     }
     .session-pill:hover { filter: brightness(1.08); }
+    .hours-pill {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 4px 12px; border-radius: 999px;
+      font-size: 0.8rem; font-weight: 800; letter-spacing: 0.01em;
+      background: linear-gradient(135deg, var(--primary), #2563eb);
+      color: #ffffff;
+      border: 1px solid rgba(255, 255, 255, 0.28);
+      box-shadow: 0 2px 10px rgba(37, 99, 235, 0.35);
+      white-space: nowrap;
+    }
+    .hours-pill.has-conflict {
+      background: linear-gradient(135deg, #ef4444, #b91c1c);
+      color: #ffffff;
+      border-color: rgba(255, 255, 255, 0.3);
+      box-shadow: 0 2px 10px rgba(239, 68, 68, 0.4);
+    }
+    .ch-badge { background: var(--surface-soft); color: var(--text); border: 1px solid var(--border); }
     .session-pill[aria-expanded="true"] {
       box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
     }
@@ -470,6 +487,17 @@
         </div>
       </div>
 
+      <div>
+        <label>Carga Horária</label>
+        <select id="workloadHours" onchange="checkWorkloadScheduleMismatch()">
+          <option value="8">8h</option>
+          <option value="16">16h</option>
+          <option value="32">32h</option>
+          <option value="64" selected>64h</option>
+          <option value="96">96h</option>
+        </select>
+      </div>
+
       <div class="turma-builder">
         <div style="display:flex; justify-content:space-between; align-items:center;">
           <span class="turma-builder-label">  Turma / Horário <span class="req-star">*</span></span>
@@ -505,6 +533,7 @@
             onclick="toggleSessionBanner()"
             title="Clique para abrir ou fechar o aviso de sessão temporária"
           >⏳ Simulação temporária</button>
+          <span id="totalHoursBadge" class="hours-pill" title="Carga horária total das disciplinas ativas">⏱️ 0h</span>
         </div>
         <div class="export-bar">
           <button type="button" class="action-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Alternar tema claro/escuro">☀️ Claro</button>
@@ -756,6 +785,28 @@
       markSessionBannerSeen();
       var banner = document.getElementById('sessionBanner');
       if (banner) banner.classList.remove('pulse');
+      var totalHours = 0;
+      var breakdown = {};
+      for (var h = 0; h < subjects.length; h++) {
+        if (!subjects[h].active) continue;
+        var wOpt = getSubjectWorkloadOption(subjects[h]);
+        totalHours += wOpt.hours;
+        breakdown[wOpt.key] = (breakdown[wOpt.key] || 0) + 1;
+      }
+      var hoursBadge = document.getElementById('totalHoursBadge');
+      if (hoursBadge) {
+        var parts = WORKLOAD_OPTIONS
+          .filter(function(o) { return !!breakdown[o.key]; })
+          .map(function(o) { return o.label + ' (×' + breakdown[o.key] + ')'; });
+        var tip = parts.length
+          ? 'Total das ativas: ' + totalHours + 'h — ' + parts.join(' · ')
+          : 'Nenhuma disciplina ativa na grade';
+        if (conflicts.length > 0) tip += ' (há conflitos de horário)';
+        hoursBadge.title = tip;
+        hoursBadge.className = 'hours-pill' + (conflicts.length > 0 ? ' has-conflict' : '');
+        hoursBadge.textContent = '⏱️ Total: ' + totalHours + 'h' + (conflicts.length > 0 ? ' ⚠️' : '');
+      }
+
       syncSessionBannerUI();
     }
 
@@ -885,6 +936,85 @@
       } else {
         sel.disabled = true;
         sel.innerHTML = '<option value="padrao" selected>Padrão</option>';
+      }
+    }
+
+    var WORKLOAD_OPTIONS = [
+      { key: '8', hours: 8, kind: 'teo', label: '8h' },
+      { key: '16', hours: 16, kind: 'teo', label: '16h' },
+      { key: '32', hours: 32, kind: 'teo', label: '32h' },
+      { key: '64', hours: 64, kind: 'teo', label: '64h' },
+      { key: '96', hours: 96, kind: 'teo', label: '96h' }
+    ];
+
+    var VALID_WORKLOADS = [96, 64, 32, 16, 8];
+
+    function getWorkloadOption(keyOrHours, fallbackKind) {
+      var raw = String(keyOrHours == null ? '' : keyOrHours).toLowerCase().trim();
+      var hrs = Number(raw.replace(/[^0-9]/g, ''));
+      var kind = (fallbackKind === 'lab' || fallbackKind === 'teo') ? fallbackKind : 'teo';
+      for (var k = 0; k < WORKLOAD_OPTIONS.length; k++) {
+        if (WORKLOAD_OPTIONS[k].hours === hrs) {
+          return { key: String(hrs), hours: hrs, kind: kind, label: hrs + 'h' };
+        }
+      }
+      return { key: '64', hours: 64, kind: kind, label: '64h' };
+    }
+
+    function normalizeWorkload(val, kind) {
+      return getWorkloadOption(val, kind).hours;
+    }
+
+    function getSubjectWorkloadOption(subj) {
+      var kind = subj && subj.kind === 'lab' ? 'lab' : 'teo';
+      if (subj && subj.workloadKey) {
+        return getWorkloadOption(subj.workloadKey, kind);
+      }
+      if (subj && subj.workloadHours !== undefined && subj.workloadHours !== null) {
+        return getWorkloadOption(subj.workloadHours, kind);
+      }
+      var slotsLen = (subj && subj.offers && subj.offers[0] && subj.offers[0].slots)
+        ? subj.offers[0].slots.length
+        : 0;
+      var estimated = slotsLen * 16;
+      return getWorkloadOption(estimated, kind);
+    }
+
+    function getSubjectWorkload(subj) {
+      return getSubjectWorkloadOption(subj).hours;
+    }
+
+    function estimateSlotsWorkloadHours(slotsCount) {
+      var n = Number(slotsCount) || 0;
+      if (n <= 0) return null;
+      if (n === 1) return 16;
+      if (n === 2) return 32;
+      if (n <= 4) return 64;
+      return 96;
+    }
+
+    function checkWorkloadScheduleMismatch() {
+      var selectedHours = Number(document.getElementById('workloadHours').value);
+      var slotCounts = [];
+      var hasError = false;
+      for (var i = 0; i < turmaDrafts.length; i++) {
+        var sched = (turmaDrafts[i].schedule || '').trim();
+        if (!sched) continue;
+        var res = parseSigaa(sched);
+        if (res.error) {
+          hasError = true;
+          continue;
+        }
+        slotCounts.push(res.slots.length);
+      }
+      if (hasError || !slotCounts.length) return;
+      var maxSlots = Math.max.apply(null, slotCounts);
+      var estimated = estimateSlotsWorkloadHours(maxSlots);
+      if (estimated && estimated !== selectedHours) {
+        openNoticeModal(
+          '⚠️ Divergência de carga horária',
+          'Você selecionou ' + selectedHours + 'h, mas o horário informado (' + maxSlots + ' aula(s)/semana) equivale a ~' + estimated + 'h. Confirme se é isso mesmo antes de salvar.'
+        );
       }
     }
 
@@ -1049,6 +1179,8 @@
       document.getElementById('kind').value = target.kind || 'teo';
       document.getElementById('name').value = target.name || '';
       document.getElementById('category').value = target.category || 'obr';
+      var optObj = getSubjectWorkloadOption(target);
+      document.getElementById('workloadHours').value = optObj.key;
       syncPriorityOptions();
       if ((target.category || 'obr') === 'obr') {
         document.getElementById('priorityLevel').value = target.priorityLevel || 'media';
@@ -1075,6 +1207,7 @@
       document.getElementById('name').value = '';
       document.getElementById('kind').value = 'teo';
       document.getElementById('category').value = 'obr';
+      document.getElementById('workloadHours').value = '64';
       syncPriorityOptions();
       turmaDrafts = [{ label: 'T01', schedule: '' }];
       renderTurmaInputs();
@@ -1092,9 +1225,12 @@
       var codeInput = document.getElementById('code');
       var nameInput = document.getElementById('name');
       var code = codeInput.value.trim().toUpperCase();
-      var kind = document.getElementById('kind').value;
+      var workloadOpt = getWorkloadOption(document.getElementById('workloadHours').value, document.getElementById('kind').value);
+      var kind = workloadOpt.kind;
+      document.getElementById('kind').value = kind;
       var name = nameInput.value.trim();
       var category = document.getElementById('category').value;
+      var workloadHours = workloadOpt.hours;
       var priorityLevel = category === 'opt' ? 'padrao' : document.getElementById('priorityLevel').value;
 
       codeInput.classList.remove('field-err');
@@ -1144,6 +1280,8 @@
             subjects[j].name = name;
             subjects[j].category = category;
             subjects[j].priorityLevel = priorityLevel;
+            subjects[j].workloadHours = workloadHours;
+            subjects[j].workloadKey = workloadOpt.key;
             subjects[j].offers = offerList;
             if (subjects[j].selectedOfferIdx >= offerList.length) {
               subjects[j].selectedOfferIdx = 0;
@@ -1163,6 +1301,8 @@
         name: name,
         category: category,
         priorityLevel: priorityLevel,
+        workloadHours: workloadHours,
+        workloadKey: workloadOpt.key,
         active: true,
         selectedOfferIdx: 0,
         offers: offerList
@@ -1235,7 +1375,7 @@
       closeClearModal();
     }
 
-    var NOTICE_AUTO_CLOSE_MS = 4500;
+    var NOTICE_AUTO_CLOSE_MS = 7500;
     var noticeTimerId = null;
     var noticeRafId = null;
 
@@ -1431,6 +1571,8 @@
         var statusLabel = subj.active ? 'Ativa' : 'Oculta';
         var catLabel = (subj.category || 'obr') === 'obr' ? 'Obrigatória' : 'Optativa';
         var prioLabel = getPriorityLabel(subj);
+        var chOpt = getSubjectWorkloadOption(subj);
+        var chHours = chOpt.hours;
         var offers = Array.isArray(subj.offers) && subj.offers.length
           ? subj.offers
           : [{ label: 'T01', schedule: '' }];
@@ -1442,6 +1584,7 @@
             name: subj.name,
             offerLabel: offer.label,
             schedule: offer.schedule,
+            chLabel: chOpt.label,
             catLabel: catLabel,
             prioLabel: prioLabel,
             statusLabel: statusLabel
@@ -1450,7 +1593,7 @@
       }
 
       var header = ['Horário', 'Faixa'].concat(DAY_KEYS.map(function(d) { return DAYS[d]; }));
-      header = header.concat(['', 'Código', 'Disciplina', 'Turma', 'Horário SIGAA', 'Natureza', 'Prioridade', 'Status']);
+      header = header.concat(['', 'Código', 'Disciplina', 'Turma', 'Horário SIGAA', 'Carga Horária', 'Natureza', 'Prioridade', 'Status']);
 
       var lessonSlots = SLOTS.filter(function(s) { return !s.breakRow; });
       var totalRows = Math.max(lessonSlots.length, catalogRows.length);
@@ -1483,12 +1626,13 @@
             item.name,
             item.offerLabel,
             item.schedule,
+            item.chLabel,
             item.catLabel,
             item.prioLabel,
             item.statusLabel
           );
         } else {
-          rowCols.push('', '', '', '', '', '', '');
+          rowCols.push('', '', '', '', '', '', '', '');
         }
 
         lines.push(rowCols.map(csvEscape).join(';'));
@@ -1584,6 +1728,7 @@
         else if (nh === 'disciplina' || nh === 'nome' || nh === 'materia' || nh === 'name') colMap.name = c;
         else if (nh === 'turma' || nh === 'class' || nh === 'offer') colMap.turma = c;
         else if (nh === 'horariosigaa' || nh === 'horario' || nh === 'horarios' || nh === 'schedule' || nh === 'sigaa') colMap.schedule = c;
+        else if (nh === 'cargahoraria' || nh === 'ch' || nh === 'horas' || nh === 'workload') colMap.workload = c;
         else if (nh === 'natureza' || nh === 'categoria' || nh === 'category') colMap.category = c;
         else if (nh === 'prioridade' || nh === 'priority') colMap.priority = c;
         else if (nh === 'status' || nh === 'estado' || nh === 'ativo' || nh === 'visibilidade') colMap.status = c;
@@ -1592,7 +1737,7 @@
       var importedByKey = {};
       var order = [];
 
-      function ensureSubject(code, name, turmaLabel, category, priorityLevel, isActive) {
+      function ensureSubject(code, name, turmaLabel, category, priorityLevel, isActive, workloadHours) {
         var cleanCode = String(code || '').trim().toUpperCase();
         if (!cleanCode) return null;
         var mapKey = cleanCode + '::' + (turmaLabel || 'T01').trim().toUpperCase();
@@ -1605,6 +1750,7 @@
             name: (name && name.trim()) || cleanCode,
             category: category || 'obr',
             priorityLevel: priorityLevel || 'media',
+            workloadHours: normalizeWorkload(workloadHours),
             active: typeof isActive === 'boolean' ? isActive : true,
             selectedOfferIdx: 0,
             offers: [],
@@ -1637,7 +1783,15 @@
           var statusRaw = colMap.status !== undefined ? row[colMap.status] : '';
           var isActiveVal = inferActiveStatus(statusRaw);
 
-          var subjObj = ensureSubject(codeVal, nameVal, turmaVal, catVal, prioVal, isActiveVal);
+          var chCell = colMap.workload !== undefined ? String(row[colMap.workload] || '').toLowerCase() : '';
+          var chKindHint = chCell.indexOf('lab') !== -1 ? 'lab' : (chCell.indexOf('teo') !== -1 ? 'teo' : null);
+          var chRaw = chCell.replace(/[^0-9]/g, '');
+          var chOpt = getWorkloadOption(chRaw || '64', chKindHint || 'teo');
+          var subjObj = ensureSubject(codeVal, nameVal, turmaVal, catVal, prioVal, isActiveVal, chOpt.hours);
+          if (subjObj) {
+            subjObj.workloadKey = chOpt.key;
+            if (chKindHint) subjObj.kind = chKindHint;
+          }
           if (!schedVal) return { error: 'Linha ' + (r + 1) + ': Horário SIGAA é obrigatório para ' + codeVal + '.' };
 
           var parsed = parseSigaa(schedVal);
@@ -1677,7 +1831,7 @@
               if (!m) continue;
               var cCode = m[1].toUpperCase();
               var tLbl = (m[2] || 'T01').toUpperCase();
-              var sObj = ensureSubject(cCode, cCode, tLbl, 'obr', 'media', true);
+              var sObj = ensureSubject(cCode, cCode, tLbl, 'obr', 'media', true, 64);
               var k = dayCode + '-' + slotId;
               if (!sObj._slotKeys[k]) {
                 sObj._slotKeys[k] = true;
@@ -1794,31 +1948,90 @@
       document.getElementById('jsonFileInput').click();
     }
 
+    function normalizeImportedSubject(item, idx) {
+      if (!item || typeof item !== 'object') return null;
+      var code = String(item.code || '').trim().toUpperCase();
+      var name = String(item.name || code || ('Disciplina ' + (idx + 1))).trim();
+      var category = item.category === 'opt' ? 'opt' : 'obr';
+      var priorityLevel = category === 'opt'
+        ? 'padrao'
+        : (['alta', 'media', 'baixa'].indexOf(item.priorityLevel) !== -1 ? item.priorityLevel : 'media');
+
+      var rawOffers = Array.isArray(item.offers) ? item.offers : [];
+      var offers = [];
+      for (var o = 0; o < rawOffers.length; o++) {
+        var of = rawOffers[o] || {};
+        var schedule = String(of.schedule || '').trim().toUpperCase();
+        var slots = Array.isArray(of.slots) ? of.slots : [];
+        if (!slots.length && schedule) {
+          var parsed = parseSigaa(schedule);
+          if (!parsed.error) slots = parsed.slots;
+        }
+        if (slots.length) {
+          offers.push({
+            label: String(of.label || ('T0' + (o + 1))).trim().toUpperCase(),
+            schedule: schedule || slots.map(function(sl) { return sl.day + sl.slot; }).join(' '),
+            slots: slots
+          });
+        }
+      }
+      if (!offers.length) return null;
+
+      var kind = item.kind === 'lab' ? 'lab' : 'teo';
+      var wOpt = getWorkloadOption(item.workloadKey || item.workloadHours || 64, kind);
+      var selIdx = Number(item.selectedOfferIdx);
+      if (isNaN(selIdx) || selIdx < 0 || selIdx >= offers.length) selIdx = 0;
+
+      return {
+        id: item.id || (Date.now() + idx),
+        code: code || ('DISC' + (idx + 1)),
+        kind: kind,
+        name: name,
+        category: category,
+        priorityLevel: priorityLevel,
+        workloadHours: wOpt.hours,
+        workloadKey: wOpt.key,
+        active: item.active === false ? false : true,
+        selectedOfferIdx: selIdx,
+        offers: offers
+      };
+    }
+
     function importJSON(event) {
       var file = event.target.files && event.target.files[0];
       if (!file) return;
       var reader = new FileReader();
       reader.onload = function(e) {
         try {
-          var data = JSON.parse(e.target.result);
+          var rawText = String(e.target.result || '').replace(/^﻿/, '').trim();
+          var data = JSON.parse(rawText);
           var list = Array.isArray(data) ? data : (data && Array.isArray(data.subjects) ? data.subjects : null);
           if (!list) {
             openNoticeModal('⚠️ Arquivo JSON inválido', 'Não foi possível encontrar a lista de disciplinas no arquivo JSON.');
+            return;
+          }
+          var normalized = [];
+          for (var i = 0; i < list.length; i++) {
+            var norm = normalizeImportedSubject(list[i], i);
+            if (norm) normalized.push(norm);
+          }
+          if (!normalized.length) {
+            openNoticeModal('⚠️ JSON sem disciplinas válidas', 'Nenhuma disciplina com horário válido foi encontrada no arquivo.');
             return;
           }
           editingSubjectId = null;
           document.getElementById('saveSubjectBtn').textContent = '+ Salvar Disciplina';
           document.getElementById('cancelEditBtn').style.display = 'none';
           syncEditFocusState();
-          subjects = list;
+          subjects = normalized;
           save();
           render();
           openNoticeModal('📂 JSON Importado', 'Grade importada com sucesso (' + subjects.length + ' disciplina(s))!');
         } catch (err) {
-          openNoticeModal('⚠️ Erro ao ler JSON', 'Não foi possível ler o arquivo JSON.');
+          openNoticeModal('⚠️ Erro ao ler JSON', 'Não foi possível ler o arquivo JSON: ' + (err && err.message ? err.message : 'formato inválido'));
         }
       };
-      reader.readAsText(file);
+      reader.readAsText(file, 'UTF-8');
     }
 
     function render() {
@@ -1850,6 +2063,7 @@
           turmaControl = '<div class="subject-meta">Turma única: <strong>' + escapeHtml(activeOffer.label) + ' (' + escapeHtml(activeOffer.schedule) + ')</strong></div>';
         }
 
+        var subjWorkloadOpt = getSubjectWorkloadOption(s);
         var prioBadge = isObr
           ? '<span class="badge prio-' + pLvl + '">' + escapeHtml(getPriorityLabel(s)) + '</span>'
           : '';
@@ -1864,6 +2078,7 @@
                   '<span>' + escapeHtml(s.code) + ' - ' + escapeHtml(s.name) + '</span>' +
                 '</div>' +
                 '<div class="subject-meta">' +
+                  '<span class="badge ch-badge">' + escapeHtml(subjWorkloadOpt.label) + '</span>' +
                   '<span class="badge ' + (isObr ? 'cat-obr' : 'cat-opt') + '">' + (isObr ? 'Obrigatória' : 'Optativa') + '</span>' +
                   prioBadge +
                   (s.kind === 'lab' ? '<span class="badge lab-badge">Lab (' + s.offers.length + ' turmas)</span>' : '') +
@@ -1948,6 +2163,28 @@
       }
       html += '</tbody>';
       table.innerHTML = html;
+
+      var totalHours = 0;
+      var breakdown = {};
+      for (var h = 0; h < subjects.length; h++) {
+        if (!subjects[h].active) continue;
+        var wOpt = getSubjectWorkloadOption(subjects[h]);
+        totalHours += wOpt.hours;
+        breakdown[wOpt.key] = (breakdown[wOpt.key] || 0) + 1;
+      }
+      var hoursBadge = document.getElementById('totalHoursBadge');
+      if (hoursBadge) {
+        var parts = WORKLOAD_OPTIONS
+          .filter(function(o) { return !!breakdown[o.key]; })
+          .map(function(o) { return o.label + ' (×' + breakdown[o.key] + ')'; });
+        var tip = parts.length
+          ? 'Total das ativas: ' + totalHours + 'h — ' + parts.join(' · ')
+          : 'Nenhuma disciplina ativa na grade';
+        if (conflicts.length > 0) tip += ' (há conflitos de horário)';
+        hoursBadge.title = tip;
+        hoursBadge.className = 'hours-pill' + (conflicts.length > 0 ? ' has-conflict' : '');
+        hoursBadge.textContent = '⏱️ Total: ' + totalHours + 'h' + (conflicts.length > 0 ? ' ⚠️' : '');
+      }
 
       syncSessionBannerUI();
     }
