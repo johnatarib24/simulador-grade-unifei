@@ -24,6 +24,10 @@
       --danger: #ef4444;
       --danger-bg: rgba(239, 68, 68, 0.18);
       --danger-soft-text: #fca5a5;
+      --warn: #f59e0b;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-border: rgba(245, 158, 11, 0.65);
+      --warn-text: #fde68a;
       --ok: #10b981;
       --ok-soft-text: #6ee7b7;
       --btn-sec: #334155;
@@ -56,6 +60,10 @@
       --danger: #dc2626;
       --danger-bg: rgba(220, 38, 38, 0.12);
       --danger-soft-text: #b91c1c;
+      --warn: #d97706;
+      --warn-bg: rgba(245, 158, 11, 0.16);
+      --warn-border: rgba(217, 119, 6, 0.55);
+      --warn-text: #92400e;
       --ok: #059669;
       --ok-soft-text: #047857;
       --btn-sec: #e2e8f0;
@@ -135,7 +143,45 @@
       display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
       gap: 6px; margin-bottom: 6px; flex-shrink: 0;
     }
+    .title-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .card-header h2 { margin: 0; font-size: 0.98rem; }
+    .session-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 999px;
+      font-size: 0.66rem; font-weight: 700;
+      background: var(--warn-bg); color: var(--warn-text);
+      border: 1px solid var(--warn-border);
+      cursor: pointer;
+    }
+    .session-pill:hover { filter: brightness(1.08); }
+    .session-pill[aria-expanded="true"] {
+      box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35);
+    }
+    .session-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 6px 10px; margin-bottom: 6px; border-radius: 8px;
+      background: var(--warn-bg); border: 1px solid var(--warn-border);
+      border-left: 4px solid var(--warn); color: var(--warn-text);
+      font-size: 0.71rem; line-height: 1.25; flex-shrink: 0;
+    }
+    .session-banner.dismissed { display: none; }
+    .session-banner.pulse {
+      animation: bannerPulse 1.1s ease 2;
+    }
+    @keyframes bannerPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(245, 158, 11, 0); }
+      50% { box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.35); }
+    }
+    .session-dismiss-btn {
+      padding: 2px 6px; border-radius: 6px; border: 1px solid transparent;
+      background: transparent; color: var(--warn-text); font-size: 0.74rem; font-weight: 700;
+      cursor: pointer; line-height: 1.1; flex-shrink: 0;
+    }
+    .session-dismiss-btn:hover {
+      background: rgba(0, 0, 0, 0.12);
+      border-color: var(--warn-border);
+    }
+
     .card h2 { font-size: 0.96rem; margin-bottom: 4px; flex-shrink: 0; }
     .export-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
     label { display: block; font-size: 0.69rem; color: var(--muted); margin-bottom: 1px; margin-top: 4px; }
@@ -422,7 +468,18 @@
     <!-- Coluna Direita: Conflitos e Grade -->
     <div class="card schedule-card">
       <div class="card-header">
-        <h2>🗓️ Grade Semanal</h2>
+        <div class="title-group">
+          <h2>🗓️ Grade Semanal</h2>
+          <button
+            type="button"
+            id="sessionBadgeBtn"
+            class="session-pill"
+            aria-expanded="true"
+            aria-controls="sessionBanner"
+            onclick="toggleSessionBanner()"
+            title="Clique para abrir ou fechar o aviso de sessão temporária"
+          >⏳ Simulação temporária</button>
+        </div>
         <div class="export-bar">
           <button type="button" class="action-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Alternar tema claro/escuro">☀️ Claro</button>
           <button type="button" class="action-btn" id="exportCsvBtn" onclick="exportCSV()">📊 Exportar CSV</button>
@@ -432,6 +489,13 @@
           <button type="button" class="action-btn" id="importJsonBtn" onclick="triggerImportJSON()">📂 Importar JSON</button>
           <input type="file" id="jsonFileInput" accept=".json,application/json" style="display:none" onchange="importJSON(event)" />
         </div>
+      </div>
+
+      <div id="sessionBanner" class="session-banner" role="alert">
+        <div>
+          <strong>Simulação temporária:</strong> os dados ficam apenas nesta aba e são apagados ao fechar. Use os botões <strong>Exportar</strong> acima para salvar.
+        </div>
+        <button type="button" class="session-dismiss-btn" onclick="dismissSessionBanner()" title="Fechar aviso" aria-label="Fechar aviso">✕</button>
       </div>
 
       <div id="conflictBox" style="display:none;"></div>
@@ -474,6 +538,7 @@
 
   <script>
     var THEME_KEY = 'unifei_grade_theme_v1';
+    var GRADE_STORAGE_KEY = 'unifei_grade_v4';
     var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
     function getSystemTheme() {
@@ -567,11 +632,65 @@
       'opt-padrao': 'Padrão'
     };
 
-    var subjects = [];
-    try {
-      subjects = JSON.parse(localStorage.getItem('unifei_grade_v4') || '[]');
-    } catch (e) {
-      subjects = [];
+    function loadSubjects() {
+      try { localStorage.removeItem(GRADE_STORAGE_KEY); } catch (e) {}
+
+      try {
+        var raw = sessionStorage.getItem(GRADE_STORAGE_KEY);
+        var parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        return [];
+      }
+    }
+
+    function clearPersistedGrade() {
+      try { sessionStorage.removeItem(GRADE_STORAGE_KEY); } catch (e) {}
+      try { localStorage.removeItem(GRADE_STORAGE_KEY); } catch (e) {}
+    }
+
+    var subjects = loadSubjects();
+    var sessionBannerOpen = true;
+
+    function syncSessionBannerUI() {
+      var banner = document.getElementById('sessionBanner');
+      var pill = document.getElementById('sessionBadgeBtn');
+      if (banner) {
+        banner.classList.toggle('dismissed', !sessionBannerOpen);
+      }
+      if (pill) {
+        pill.setAttribute('aria-expanded', sessionBannerOpen ? 'true' : 'false');
+      }
+    }
+
+    function pulseSessionBanner() {
+      var banner = document.getElementById('sessionBanner');
+      if (!banner || !sessionBannerOpen) return;
+      banner.classList.remove('pulse');
+      void banner.offsetWidth;
+      banner.classList.add('pulse');
+    }
+
+    function dismissSessionBanner() {
+      sessionBannerOpen = false;
+      var banner = document.getElementById('sessionBanner');
+      if (banner) banner.classList.remove('pulse');
+      syncSessionBannerUI();
+    }
+
+    function toggleSessionBanner() {
+      sessionBannerOpen = !sessionBannerOpen;
+      syncSessionBannerUI();
+      if (sessionBannerOpen) {
+        pulseSessionBanner();
+      }
+    }
+
+    function nudgeSessionWarning() {
+      if (!subjects.length) return;
+      sessionBannerOpen = true;
+      syncSessionBannerUI();
+      pulseSessionBanner();
     }
 
     var turmaDrafts = [{ label: 'T01', schedule: '' }];
@@ -587,7 +706,6 @@
       return hash >>> 0;
     }
 
-    // Gera tons distintos e estáveis por disciplina (e varia levemente entre Teórica e Lab)
     function getSubjectPalette(subj) {
       var baseCode = String((subj && subj.code) || (subj && subj.name) || 'DISC')
         .toUpperCase()
@@ -827,7 +945,10 @@
     }
 
     function save() {
-      localStorage.setItem('unifei_grade_v4', JSON.stringify(subjects));
+      try {
+        sessionStorage.setItem(GRADE_STORAGE_KEY, JSON.stringify(subjects));
+      } catch (e) {}
+      nudgeSessionWarning();
     }
 
     function editSubject(id) {
@@ -1010,7 +1131,7 @@
       if (!subjects.length) {
         desc.textContent = 'Não há nenhuma disciplina cadastrada no momento.';
       } else {
-        desc.textContent = 'Isso vai remover ' + subjects.length + ' disciplina(s) e suas turmas salvas da simulação atual.';
+        desc.textContent = 'Isso vai remover ' + subjects.length + ' disciplina(s) e suas turmas da simulação atual.';
       }
       document.getElementById('clearModal').classList.add('open');
     }
@@ -1027,7 +1148,8 @@
 
     function confirmClearAll() {
       subjects = [];
-      save();
+      clearPersistedGrade();
+      sessionBannerOpen = true;
       cancelEdit();
       closeClearModal();
     }
@@ -1200,7 +1322,6 @@
       if (editingSubjectId !== null) return;
       var cellMap = buildCellMap();
 
-      // Exporta todas as disciplinas (ativas e ocultas) e todas as turmas no catálogo lateral
       var catalogRows = [];
       for (var i = 0; i < subjects.length; i++) {
         var subj = subjects[i];
@@ -1704,6 +1825,8 @@
       }
       html += '</tbody>';
       table.innerHTML = html;
+
+      syncSessionBannerUI();
     }
 
     syncPriorityOptions();
