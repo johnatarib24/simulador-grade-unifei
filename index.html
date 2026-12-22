@@ -11,6 +11,7 @@
   <title>Simulador de Grade Semanal UNIFEI</title>
   <style>
     :root {
+      color-scheme: dark;
       --bg: #0f172a;
       --card: #1e293b;
       --surface-alt: #0f172a;
@@ -47,6 +48,7 @@
     }
 
     :root[data-theme="light"] {
+      color-scheme: light;
       --bg: #f1f5f9;
       --card: #ffffff;
       --surface-alt: #f8fafc;
@@ -183,12 +185,36 @@
     }
 
     .card h2 { font-size: 0.96rem; margin-bottom: 4px; flex-shrink: 0; }
-    .export-bar { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+    .export-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+    .file-select {
+      width: auto; min-width: 118px; padding: 4px 8px; border-radius: 6px;
+      font-size: 0.69rem; font-weight: 600;
+      background: var(--btn-sec); color: var(--text); border: 1px solid var(--border);
+      cursor: pointer;
+    }
+    .file-select:hover {
+      background: rgba(16, 185, 129, 0.16);
+      border-color: rgba(16, 185, 129, 0.5);
+    }
+    .file-select option {
+      background: var(--card);
+      color: var(--text);
+    }
     label { display: block; font-size: 0.69rem; color: var(--muted); margin-bottom: 1px; margin-top: 4px; }
     .req-star { color: var(--danger); font-weight: 700; }
     input, select {
       width: 100%; padding: 4px 7px; border-radius: 6px; border: 1px solid var(--border);
       background: var(--surface-alt); color: var(--text); font-size: 0.76rem;
+    }
+    select option,
+    select optgroup {
+      background: var(--card);
+      color: var(--text);
+    }
+    select option:checked,
+    select option:hover {
+      background: var(--primary);
+      color: #ffffff;
     }
     input.field-err { border-color: var(--danger); }
     input:focus, select:focus { outline: 2px solid var(--primary); border-color: transparent; }
@@ -482,18 +508,34 @@
         </div>
         <div class="export-bar">
           <button type="button" class="action-btn" id="themeToggleBtn" onclick="toggleTheme()" title="Alternar tema claro/escuro">☀️ Claro</button>
-          <button type="button" class="action-btn" id="exportCsvBtn" onclick="exportCSV()">📊 Exportar CSV</button>
-          <button type="button" class="action-btn" id="importCsvBtn" onclick="triggerImportCSV()">📥 Importar CSV</button>
+          <select
+            id="exportSelect"
+            class="file-select"
+            aria-label="Exportar grade"
+            onchange="handleExportSelect(this)"
+          >
+            <option value="" selected>📤 Exportar</option>
+            <option value="csv">📊 CSV</option>
+            <option value="json">💾 JSON</option>
+          </select>
+          <select
+            id="importSelect"
+            class="file-select"
+            aria-label="Importar grade"
+            onchange="handleImportSelect(this)"
+          >
+            <option value="" selected>📥 Importar</option>
+            <option value="csv">📊 CSV</option>
+            <option value="json">📂 JSON</option>
+          </select>
           <input type="file" id="csvFileInput" accept=".csv,text/csv" style="display:none" onchange="importCSV(event)" />
-          <button type="button" class="action-btn" id="exportJsonBtn" onclick="exportJSON()">💾 Exportar JSON</button>
-          <button type="button" class="action-btn" id="importJsonBtn" onclick="triggerImportJSON()">📂 Importar JSON</button>
           <input type="file" id="jsonFileInput" accept=".json,application/json" style="display:none" onchange="importJSON(event)" />
         </div>
       </div>
 
       <div id="sessionBanner" class="session-banner" role="alert">
         <div>
-          <strong>Simulação temporária:</strong> os dados ficam apenas nesta aba e são apagados ao fechar. Use os botões <strong>Exportar</strong> acima para salvar.
+          <strong>Simulação temporária:</strong> os dados ficam apenas nesta aba e são apagados ao fechar. Use o menu <strong>Exportar</strong> acima para salvar.
         </div>
         <button type="button" class="session-dismiss-btn" onclick="dismissSessionBanner()" title="Fechar aviso" aria-label="Fechar aviso">✕</button>
       </div>
@@ -522,7 +564,7 @@
     </div>
   </div>
 
-  <!-- Modal de Aviso (Exportação / Importação CSV e JSON) -->
+  <!-- Modal de Aviso (Bloqueio de Exportação / Importação CSV e JSON) -->
   <div id="noticeModal" class="modal-backdrop" onclick="handleNoticeBackdropClick(event)">
     <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="noticeModalTitle">
       <h3 id="noticeModalTitle">ℹ️ Aviso</h3>
@@ -651,6 +693,27 @@
 
     var subjects = loadSubjects();
     var sessionBannerOpen = true;
+    var SESSION_BANNER_AUTO_HIDE_MS = 150000; // 2.5 minutos
+    var sessionBannerTimerId = null;
+
+    function clearSessionBannerTimer() {
+      if (sessionBannerTimerId !== null) {
+        clearTimeout(sessionBannerTimerId);
+        sessionBannerTimerId = null;
+      }
+    }
+
+    function scheduleSessionBannerAutoHide() {
+      clearSessionBannerTimer();
+      if (!sessionBannerOpen) return;
+      sessionBannerTimerId = setTimeout(function() {
+        sessionBannerOpen = false;
+        sessionBannerTimerId = null;
+        var banner = document.getElementById('sessionBanner');
+        if (banner) banner.classList.remove('pulse');
+        syncSessionBannerUI();
+      }, SESSION_BANNER_AUTO_HIDE_MS);
+    }
 
     function syncSessionBannerUI() {
       var banner = document.getElementById('sessionBanner');
@@ -672,6 +735,7 @@
     }
 
     function dismissSessionBanner() {
+      clearSessionBannerTimer();
       sessionBannerOpen = false;
       var banner = document.getElementById('sessionBanner');
       if (banner) banner.classList.remove('pulse');
@@ -682,7 +746,10 @@
       sessionBannerOpen = !sessionBannerOpen;
       syncSessionBannerUI();
       if (sessionBannerOpen) {
+        scheduleSessionBannerAutoHide();
         pulseSessionBanner();
+      } else {
+        clearSessionBannerTimer();
       }
     }
 
@@ -690,6 +757,7 @@
       if (!subjects.length) return;
       sessionBannerOpen = true;
       syncSessionBannerUI();
+      scheduleSessionBannerAutoHide();
       pulseSessionBanner();
     }
 
@@ -761,10 +829,8 @@
         'autoResolveBtn',
         'clearAllBtn',
         'themeToggleBtn',
-        'exportCsvBtn',
-        'importCsvBtn',
-        'exportJsonBtn',
-        'importJsonBtn'
+        'exportSelect',
+        'importSelect'
       ];
       for (var i = 0; i < lockedIds.length; i++) {
         var el = document.getElementById(lockedIds[i]);
@@ -1151,6 +1217,7 @@
       clearPersistedGrade();
       sessionBannerOpen = true;
       cancelEdit();
+      scheduleSessionBannerAutoHide();
       closeClearModal();
     }
 
@@ -1298,6 +1365,27 @@
       return cellMap;
     }
 
+    function canExportGrade(formatLabel) {
+      if (!subjects.length) {
+        openNoticeModal(
+          '⚠️ Nada para exportar',
+          'A grade está vazia. Adicione ou importe pelo menos uma disciplina antes de exportar' + (formatLabel ? ' em ' + formatLabel : '') + '.'
+        );
+        return false;
+      }
+
+      var hasActive = subjects.some(function(s) { return !!s.active; });
+      if (!hasActive) {
+        openNoticeModal(
+          '⚠️ Nenhuma disciplina ativa',
+          'Todas as disciplinas estão ocultas. Ative ao menos uma na grade antes de exportar' + (formatLabel ? ' em ' + formatLabel : '') + '.'
+        );
+        return false;
+      }
+
+      return true;
+    }
+
     function downloadFile(filename, content, mimeType) {
       var blob = new Blob([content], { type: mimeType });
       var url = URL.createObjectURL(blob);
@@ -1320,6 +1408,7 @@
 
     function exportCSV() {
       if (editingSubjectId !== null) return;
+      if (!canExportGrade('CSV')) return;
       var cellMap = buildCellMap();
 
       var catalogRows = [];
@@ -1392,7 +1481,6 @@
       }
 
       downloadFile('grade-unifei.csv', '\uFEFF' + lines.join('\n'), 'text/csv;charset=utf-8;');
-      openNoticeModal('📊 CSV Exportado', 'O arquivo grade-unifei.csv foi gerado com todas as disciplinas (ativas e ocultas) e turmas.');
     }
 
     function splitCSVRows(text) {
@@ -1627,6 +1715,27 @@
       return { subjects: finalList };
     }
 
+    function handleExportSelect(selectEl) {
+      var format = selectEl.value;
+      selectEl.value = '';
+      if (!format || editingSubjectId !== null) return;
+
+      var label = format === 'csv' ? 'CSV' : 'JSON';
+      if (!canExportGrade(label)) return;
+
+      if (format === 'csv') exportCSV();
+      else if (format === 'json') exportJSON();
+    }
+
+    function handleImportSelect(selectEl) {
+      var format = selectEl.value;
+      selectEl.value = '';
+      if (!format || editingSubjectId !== null) return;
+
+      if (format === 'csv') triggerImportCSV();
+      else if (format === 'json') triggerImportJSON();
+    }
+
     function triggerImportCSV() {
       if (editingSubjectId !== null) return;
       document.getElementById('csvFileInput').value = '';
@@ -1657,12 +1766,12 @@
 
     function exportJSON() {
       if (editingSubjectId !== null) return;
+      if (!canExportGrade('JSON')) return;
       var payload = JSON.stringify({
         exportedAt: new Date().toISOString(),
         subjects: subjects
       }, null, 2);
       downloadFile('grade-semanal-unifei.json', payload, 'application/json;charset=utf-8;');
-      openNoticeModal('💾 JSON Exportado', 'O arquivo grade-semanal-unifei.json foi gerado e exportado com sucesso.');
     }
 
     function triggerImportJSON() {
@@ -1832,6 +1941,7 @@
     syncPriorityOptions();
     renderTurmaInputs();
     render();
+    scheduleSessionBannerAutoHide();
   </script>
 </body>
 </html>
