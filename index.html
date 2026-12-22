@@ -581,6 +581,21 @@
   <script>
     var THEME_KEY = 'unifei_grade_theme_v1';
     var GRADE_STORAGE_KEY = 'unifei_grade_v4';
+    var SESSION_BANNER_SEEN_KEY = 'unifei_grade_banner_seen_v1';
+
+    function hasSeenSessionBanner() {
+      try {
+        return sessionStorage.getItem(SESSION_BANNER_SEEN_KEY) === '1';
+      } catch (e) {
+        return false;
+      }
+    }
+
+    function markSessionBannerSeen() {
+      try {
+        sessionStorage.setItem(SESSION_BANNER_SEEN_KEY, '1');
+      } catch (e) {}
+    }
     var mediaQuery = window.matchMedia ? window.matchMedia('(prefers-color-scheme: dark)') : null;
 
     function getSystemTheme() {
@@ -692,7 +707,7 @@
     }
 
     var subjects = loadSubjects();
-    var sessionBannerOpen = true;
+    var sessionBannerOpen = !hasSeenSessionBanner();
     var SESSION_BANNER_AUTO_HIDE_MS = 60000; // 1 minuto
     var sessionBannerTimerId = null;
 
@@ -709,6 +724,7 @@
       sessionBannerTimerId = setTimeout(function() {
         sessionBannerOpen = false;
         sessionBannerTimerId = null;
+        markSessionBannerSeen();
         var banner = document.getElementById('sessionBanner');
         if (banner) banner.classList.remove('pulse');
         syncSessionBannerUI();
@@ -737,6 +753,7 @@
     function dismissSessionBanner() {
       clearSessionBannerTimer();
       sessionBannerOpen = false;
+      markSessionBannerSeen();
       var banner = document.getElementById('sessionBanner');
       if (banner) banner.classList.remove('pulse');
       syncSessionBannerUI();
@@ -1014,7 +1031,6 @@
       try {
         sessionStorage.setItem(GRADE_STORAGE_KEY, JSON.stringify(subjects));
       } catch (e) {}
-      nudgeSessionWarning();
     }
 
     function editSubject(id) {
@@ -1215,9 +1231,7 @@
     function confirmClearAll() {
       subjects = [];
       clearPersistedGrade();
-      sessionBannerOpen = true;
       cancelEdit();
-      scheduleSessionBannerAutoHide();
       closeClearModal();
     }
 
