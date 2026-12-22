@@ -228,7 +228,14 @@
     }
     .subject-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
     .subject-info { flex: 1; min-width: 0; }
-    .subject-title { font-weight: 600; font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .subject-title {
+      display: flex; align-items: center; gap: 5px;
+      font-weight: 600; font-size: 0.76rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .color-dot {
+      width: 9px; height: 9px; border-radius: 999px; flex-shrink: 0;
+      border: 1.5px solid currentColor;
+    }
     .subject-meta { font-size: 0.65rem; color: var(--muted); margin-top: 2px; display: flex; flex-wrap: wrap; gap: 3px; align-items: center; }
     .badge { display: inline-block; padding: 1px 5px; border-radius: 99px; font-size: 0.61rem; font-weight: 700; }
     .cat-obr { background: var(--pill-bg); color: var(--pill-text); }
@@ -269,15 +276,21 @@
     td.slot-col { background: var(--surface-alt); font-weight: 600; white-space: nowrap; width: 88px; line-height: 1.04; font-size: 0.68rem; }
     td.slot-col span { display: block; font-size: 0.58rem; color: var(--muted); font-weight: 400; }
     .cell-pill {
-      padding: 1px 3px; border-radius: 3px; margin: 0.5px 0; font-weight: 600; font-size: 0.63rem; line-height: 1.08;
+      padding: 1px 4px; border-radius: 4px; margin: 0.5px 0; font-weight: 600; font-size: 0.63rem; line-height: 1.1;
       white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
       background: var(--pill-bg); border: 1px solid var(--pill-border); color: var(--pill-text);
+      transition: transform 0.12s ease;
     }
     .cell-pill.is-lab {
-      background: var(--lab-bg); border-color: var(--lab-border); color: var(--lab-text);
+      border-style: dashed;
     }
     td.conflict-cell { background: var(--danger-bg); border: 2px solid var(--danger); }
-    td.conflict-cell .cell-pill { background: rgba(239, 68, 68, 0.28); border-color: var(--danger); color: var(--danger-soft-text); }
+    td.conflict-cell .cell-pill {
+      background: rgba(239, 68, 68, 0.28) !important;
+      border-color: var(--danger) !important;
+      border-style: solid !important;
+      color: var(--danger-soft-text) !important;
+    }
     tr.break-row td {
       background: var(--break-bg);
       color: var(--muted);
@@ -507,6 +520,7 @@
         localStorage.setItem(THEME_KEY, next);
       } catch (e) {}
       applyTheme(next);
+      render();
     }
 
     initTheme();
@@ -562,6 +576,54 @@
 
     var turmaDrafts = [{ label: 'T01', schedule: '' }];
     var editingSubjectId = null;
+
+    function hashString(str) {
+      var s = String(str || '');
+      var hash = 2166136261;
+      for (var i = 0; i < s.length; i++) {
+        hash ^= s.charCodeAt(i);
+        hash = Math.imul(hash, 16777619);
+      }
+      return hash >>> 0;
+    }
+
+    // Gera tons distintos e estáveis por disciplina (e varia levemente entre Teórica e Lab)
+    function getSubjectPalette(subj) {
+      var baseCode = String((subj && subj.code) || (subj && subj.name) || 'DISC')
+        .toUpperCase()
+        .replace(/[TL]$/, '');
+      var hue = (hashString(baseCode) * 137.508) % 360;
+      var isLight = document.documentElement.getAttribute('data-theme') === 'light';
+      var isLab = subj && subj.kind === 'lab';
+
+      if (isLight) {
+        return {
+          bg: isLab
+            ? 'hsla(' + hue.toFixed(1) + ', 68%, 90%, 0.96)'
+            : 'hsla(' + hue.toFixed(1) + ', 76%, 84%, 0.96)',
+          border: isLab
+            ? 'hsla(' + hue.toFixed(1) + ', 58%, 48%, 0.72)'
+            : 'hsla(' + hue.toFixed(1) + ', 68%, 44%, 0.78)',
+          text: isLab
+            ? 'hsl(' + hue.toFixed(1) + ', 52%, 25%)'
+            : 'hsl(' + hue.toFixed(1) + ', 64%, 20%)',
+          dot: 'hsl(' + hue.toFixed(1) + ', 72%, 46%)'
+        };
+      }
+
+      return {
+        bg: isLab
+          ? 'hsla(' + hue.toFixed(1) + ', 56%, 22%, 0.72)'
+          : 'hsla(' + hue.toFixed(1) + ', 70%, 28%, 0.68)',
+        border: isLab
+          ? 'hsla(' + hue.toFixed(1) + ', 72%, 66%, 0.68)'
+          : 'hsla(' + hue.toFixed(1) + ', 82%, 62%, 0.78)',
+        text: isLab
+          ? 'hsl(' + hue.toFixed(1) + ', 92%, 86%)'
+          : 'hsl(' + hue.toFixed(1) + ', 96%, 90%)',
+        dot: 'hsl(' + hue.toFixed(1) + ', 84%, 64%)'
+      };
+    }
 
     function escapeHtml(val) {
       return String(val == null ? '' : val)
@@ -1137,13 +1199,37 @@
     function exportCSV() {
       if (editingSubjectId !== null) return;
       var cellMap = buildCellMap();
-      var activeSubjects = subjects.filter(function(s) { return s.active; });
+
+      // Exporta todas as disciplinas (ativas e ocultas) e todas as turmas no catálogo lateral
+      var catalogRows = [];
+      for (var i = 0; i < subjects.length; i++) {
+        var subj = subjects[i];
+        var statusLabel = subj.active ? 'Ativa' : 'Oculta';
+        var catLabel = (subj.category || 'obr') === 'obr' ? 'Obrigatória' : 'Optativa';
+        var prioLabel = getPriorityLabel(subj);
+        var offers = Array.isArray(subj.offers) && subj.offers.length
+          ? subj.offers
+          : [{ label: 'T01', schedule: '' }];
+
+        for (var o = 0; o < offers.length; o++) {
+          var offer = offers[o];
+          catalogRows.push({
+            code: subj.code,
+            name: subj.name,
+            offerLabel: offer.label,
+            schedule: offer.schedule,
+            catLabel: catLabel,
+            prioLabel: prioLabel,
+            statusLabel: statusLabel
+          });
+        }
+      }
 
       var header = ['Horário', 'Faixa'].concat(DAY_KEYS.map(function(d) { return DAYS[d]; }));
-      header = header.concat(['', 'Código', 'Disciplina', 'Turma', 'Horário SIGAA', 'Natureza', 'Prioridade']);
+      header = header.concat(['', 'Código', 'Disciplina', 'Turma', 'Horário SIGAA', 'Natureza', 'Prioridade', 'Status']);
 
       var lessonSlots = SLOTS.filter(function(s) { return !s.breakRow; });
-      var totalRows = Math.max(lessonSlots.length, activeSubjects.length);
+      var totalRows = Math.max(lessonSlots.length, catalogRows.length);
       var lines = [header.map(csvEscape).join(';')];
 
       for (var r = 0; r < totalRows; r++) {
@@ -1166,27 +1252,26 @@
 
         rowCols.push('');
 
-        if (r < activeSubjects.length) {
-          var subj = activeSubjects[r];
-          var offer = subj.offers[subj.selectedOfferIdx] || subj.offers[0];
-          var catLabel = (subj.category || 'obr') === 'obr' ? 'Obrigatória' : 'Optativa';
+        if (r < catalogRows.length) {
+          var item = catalogRows[r];
           rowCols.push(
-            subj.code,
-            subj.name,
-            offer.label,
-            offer.schedule,
-            catLabel,
-            getPriorityLabel(subj)
+            item.code,
+            item.name,
+            item.offerLabel,
+            item.schedule,
+            item.catLabel,
+            item.prioLabel,
+            item.statusLabel
           );
         } else {
-          rowCols.push('', '', '', '', '', '');
+          rowCols.push('', '', '', '', '', '', '');
         }
 
         lines.push(rowCols.map(csvEscape).join(';'));
       }
 
       downloadFile('grade-unifei.csv', '\uFEFF' + lines.join('\n'), 'text/csv;charset=utf-8;');
-      openNoticeModal('📊 CSV Exportado', 'O arquivo grade-unifei.csv foi gerado e exportado com sucesso.');
+      openNoticeModal('📊 CSV Exportado', 'O arquivo grade-unifei.csv foi gerado com todas as disciplinas (ativas e ocultas) e turmas.');
     }
 
     function splitCSVRows(text) {
@@ -1252,6 +1337,15 @@
       return 'media';
     }
 
+    function inferActiveStatus(statusStr) {
+      var s = String(statusStr || '').trim().toLowerCase();
+      if (!s) return true;
+      if (s.indexOf('ocult') !== -1 || s.indexOf('inativ') !== -1 || s.indexOf('desativ') !== -1 || s === 'false' || s === '0') {
+        return false;
+      }
+      return true;
+    }
+
     function parseCSVText(text) {
       var rows = splitCSVRows(text).filter(function(r) {
         return r.some(function(cell) { return cell !== ''; });
@@ -1269,12 +1363,13 @@
         else if (nh === 'horariosigaa' || nh === 'horario' || nh === 'horarios' || nh === 'schedule' || nh === 'sigaa') colMap.schedule = c;
         else if (nh === 'natureza' || nh === 'categoria' || nh === 'category') colMap.category = c;
         else if (nh === 'prioridade' || nh === 'priority') colMap.priority = c;
+        else if (nh === 'status' || nh === 'estado' || nh === 'ativo' || nh === 'visibilidade') colMap.status = c;
       }
 
       var importedByKey = {};
       var order = [];
 
-      function ensureSubject(code, name, turmaLabel, category, priorityLevel) {
+      function ensureSubject(code, name, turmaLabel, category, priorityLevel, isActive) {
         var cleanCode = String(code || '').trim().toUpperCase();
         if (!cleanCode) return null;
         var mapKey = cleanCode + '::' + (turmaLabel || 'T01').trim().toUpperCase();
@@ -1287,7 +1382,7 @@
             name: (name && name.trim()) || cleanCode,
             category: category || 'obr',
             priorityLevel: priorityLevel || 'media',
-            active: true,
+            active: typeof isActive === 'boolean' ? isActive : true,
             selectedOfferIdx: 0,
             offers: [],
             _slotKeys: {}
@@ -1316,8 +1411,10 @@
           var prioVal = catVal === 'opt'
             ? 'padrao'
             : (colMap.priority !== undefined && row[colMap.priority] ? inferPriorityLevel(row[colMap.priority]) : 'media');
+          var statusRaw = colMap.status !== undefined ? row[colMap.status] : '';
+          var isActiveVal = inferActiveStatus(statusRaw);
 
-          var subjObj = ensureSubject(codeVal, nameVal, turmaVal, catVal, prioVal);
+          var subjObj = ensureSubject(codeVal, nameVal, turmaVal, catVal, prioVal, isActiveVal);
           if (!schedVal) return { error: 'Linha ' + (r + 1) + ': Horário SIGAA é obrigatório para ' + codeVal + '.' };
 
           var parsed = parseSigaa(schedVal);
@@ -1357,7 +1454,7 @@
               if (!m) continue;
               var cCode = m[1].toUpperCase();
               var tLbl = (m[2] || 'T01').toUpperCase();
-              var sObj = ensureSubject(cCode, cCode, tLbl, 'obr', 'media');
+              var sObj = ensureSubject(cCode, cCode, tLbl, 'obr', 'media', true);
               var k = dayCode + '-' + slotId;
               if (!sObj._slotKeys[k]) {
                 sObj._slotKeys[k] = true;
@@ -1389,9 +1486,15 @@
           groupedByCode[entry.code] = entry;
           finalList.push(entry);
         } else {
-          groupedByCode[entry.code].offers = groupedByCode[entry.code].offers.concat(entry.offers);
-          if (groupedByCode[entry.code].offers.length > 1) {
-            groupedByCode[entry.code].kind = 'lab';
+          var existing = groupedByCode[entry.code];
+          var prevOffersLen = existing.offers.length;
+          existing.offers = existing.offers.concat(entry.offers);
+          if (entry.active && !existing.active) {
+            existing.active = true;
+            existing.selectedOfferIdx = prevOffersLen;
+          }
+          if (existing.offers.length > 1) {
+            existing.kind = 'lab';
           }
         }
       }
@@ -1484,6 +1587,7 @@
       for (var i = 0; i < subjects.length; i++) {
         var s = subjects[i];
         if (s.active) activeCount++;
+        var palette = getSubjectPalette(s);
         var activeOffer = s.offers[s.selectedOfferIdx] || s.offers[0];
         var isObr = (s.category || 'obr') === 'obr';
         var pLvl = s.priorityLevel || 'media';
@@ -1511,7 +1615,10 @@
             '<div class="subject-top">' +
               '<input type="checkbox" style="width:auto"' + (s.active ? ' checked' : '') + disabledAttr + ' onchange="toggleSubject(' + s.id + ')" />' +
               '<div class="subject-info">' +
-                '<div class="subject-title">' + escapeHtml(s.code) + ' - ' + escapeHtml(s.name) + '</div>' +
+                '<div class="subject-title">' +
+                  '<span class="color-dot" style="background:' + palette.dot + ';color:' + palette.border + ';" title="Cor da disciplina na grade"></span>' +
+                  '<span>' + escapeHtml(s.code) + ' - ' + escapeHtml(s.name) + '</span>' +
+                '</div>' +
                 '<div class="subject-meta">' +
                   '<span class="badge ' + (isObr ? 'cat-obr' : 'cat-opt') + '">' + (isObr ? 'Obrigatória' : 'Optativa') + '</span>' +
                   prioBadge +
@@ -1584,9 +1691,12 @@
           var items = cellMap[dKey + '-' + slot.id] || [];
           var isConflict = items.length > 1;
           var pills = items.map(function(en) {
+            var p = getSubjectPalette(en.subj);
             var labCls = en.subj.kind === 'lab' ? ' is-lab' : '';
             var labelTag = en.subj.offers.length > 1 ? ' (' + escapeHtml(en.offer.label) + ')' : '';
-            return '<div class="cell-pill' + labCls + '" title="' + escapeHtml(en.subj.name) + ' - ' + escapeHtml(en.offer.label) + '">' + escapeHtml(en.subj.code) + labelTag + '</div>';
+            var kindLabel = en.subj.kind === 'lab' ? ' [Lab]' : '';
+            var styleAttr = 'background:' + p.bg + ';border-color:' + p.border + ';color:' + p.text + ';';
+            return '<div class="cell-pill' + labCls + '" style="' + styleAttr + '" title="' + escapeHtml(en.subj.name) + ' - ' + escapeHtml(en.offer.label) + kindLabel + '">' + escapeHtml(en.subj.code) + labelTag + '</div>';
           }).join('');
           html += '<td class="' + (isConflict ? 'conflict-cell' : '') + '">' + pills + '</td>';
         }
