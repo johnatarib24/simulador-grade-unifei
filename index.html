@@ -353,9 +353,89 @@
       border: 1px solid var(--danger); background: var(--danger-bg); flex-shrink: 0;
     }
     .conflict-panel.ok { border-color: var(--ok); background: rgba(16, 185, 129, 0.14); color: var(--ok-soft-text); }
-    .conflict-panel h3 { margin-bottom: 2px; font-size: 0.74rem; color: var(--danger-soft-text); }
+    .conflict-header {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    }
+    .conflict-panel h3 { margin: 0 0 2px 0; font-size: 0.74rem; color: var(--danger-soft-text); }
     .conflict-panel.ok h3 { color: var(--ok-soft-text); margin: 0; font-size: 0.72rem; }
-    .conflict-panel ul { margin: 2px 0 0 14px; padding: 0; font-size: 0.7rem; }
+    .conflict-expand-btn {
+      display: none;
+      padding: 2px 8px; border-radius: 999px;
+      border: 1px solid var(--danger); background: rgba(239, 68, 68, 0.16);
+      color: var(--danger-soft-text); font-size: 0.66rem; font-weight: 700;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
+    }
+    .conflict-expand-btn:hover { background: var(--danger); color: #fff; }
+    .conflict-panel ul {
+      margin: 4px 0 0 0; padding: 0; list-style: none;
+      display: flex; flex-direction: column; gap: 4px; font-size: 0.7rem;
+      padding-right: 3px;
+      scrollbar-width: thin; scrollbar-color: var(--border-dashed) transparent;
+    }
+    .conflict-panel.is-capped ul {
+      height: 64px; max-height: 64px; overflow-y: auto;
+    }
+    .conflict-panel ul::-webkit-scrollbar { width: 5px; }
+    .conflict-panel ul::-webkit-scrollbar-thumb { background: var(--border-dashed); border-radius: 999px; }
+    @media (max-width: 1024px) {
+      .conflict-panel.has-overflow ul { height: 64px; max-height: 64px; overflow: hidden; }
+      .conflict-panel.has-overflow .conflict-expand-btn { display: inline-flex; align-items: center; gap: 4px; }
+    }
+    .conflict-modal-list {
+      margin: 10px 0 0 0; padding: 0; list-style: none;
+      display: flex; flex-direction: column; gap: 6px; font-size: 0.76rem;
+      max-height: 55vh; overflow-y: auto; padding-right: 4px;
+    }
+    .conflict-modal-list .conflict-item {
+      height: auto; flex-wrap: wrap; overflow: visible;
+    }
+    .conflict-modal-list .conflict-pair-row {
+      flex-wrap: wrap; white-space: normal; overflow: visible;
+    }
+    .conflict-item {
+      display: flex; flex-wrap: nowrap; align-items: center; gap: 6px;
+      padding: 3px 8px; border-radius: 6px; height: 30px; flex-shrink: 0;
+      background: rgba(15, 23, 42, 0.28); border: 1px solid rgba(239, 68, 68, 0.35);
+      overflow: hidden;
+    }
+    :root[data-theme="light"] .conflict-item {
+      background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(220, 38, 38, 0.28);
+    }
+    .conflict-meta-group {
+      display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+    }
+    .conflict-day-badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      font-weight: 700; font-size: 0.66rem;
+      background: rgba(239, 68, 68, 0.22); color: var(--danger-soft-text); border: 1px solid rgba(239, 68, 68, 0.45);
+      white-space: nowrap;
+    }
+    .conflict-slot-badge {
+      display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px;
+      font-weight: 700; font-size: 0.66rem;
+      background: #f59e0b; color: #1e1b08; border: 1px solid rgba(251, 191, 36, 0.7);
+      white-space: nowrap;
+    }
+    :root[data-theme="light"] .conflict-slot-badge {
+      background: #fef3c7; color: #92400e; border: 1px solid #f59e0b;
+    }
+    .conflict-pair-row {
+      display: inline-flex; flex-wrap: nowrap; align-items: center; gap: 5px;
+      flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+    }
+    .conflict-subj-chip {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 1px 7px; border-radius: 5px;
+      background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(252, 165, 165, 0.35);
+      color: var(--text); font-weight: 700;
+    }
+    :root[data-theme="light"] .conflict-subj-chip {
+      background: rgba(220, 38, 38, 0.07); border: 1px solid rgba(185, 28, 28, 0.25);
+      color: #0f172a;
+    }
+    .conflict-vs {
+      font-size: 0.68rem; font-weight: 800; color: var(--danger-soft-text); opacity: 0.9;
+    }
 
     /* Tabela da grade compacta para caber inteira no zoom 100% */
     .table-wrap { overflow: auto; }
@@ -590,6 +670,18 @@
       <div class="modal-actions">
         <button type="button" class="modal-btn cancel" onclick="closeClearModal()">Cancelar</button>
         <button type="button" class="modal-btn confirm-danger" onclick="confirmClearAll()">Sim, apagar tudo</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal de Todos os Conflitos de Horário -->
+  <div id="conflictsModal" class="modal-backdrop" onclick="handleConflictsBackdropClick(event)">
+    <div class="modal-card" style="max-width: 560px;" role="dialog" aria-modal="true" aria-labelledby="conflictsModalTitle">
+      <h3 id="conflictsModalTitle">🚨 Todos os conflitos de horário</h3>
+      <p id="conflictsModalDesc">Confira todas as sobreposições entre as disciplinas ativas.</p>
+      <ul id="conflictsModalList" class="conflict-modal-list"></ul>
+      <div class="modal-actions">
+        <button type="button" class="modal-btn confirm-primary" onclick="closeConflictsModal()">Fechar</button>
       </div>
     </div>
   </div>
@@ -1450,10 +1542,35 @@
       }
     }
 
+    var latestConflictItemsHtml = '';
+    var latestConflictSummaryText = '';
+
+    function openConflictsModal() {
+      var titleEl = document.getElementById('conflictsModalTitle');
+      var descEl = document.getElementById('conflictsModalDesc');
+      var listEl = document.getElementById('conflictsModalList');
+      if (titleEl) titleEl.textContent = '🚨 Todos os conflitos de horário';
+      if (descEl) descEl.textContent = latestConflictSummaryText || 'Sobreposições entre disciplinas ativas.';
+      if (listEl) listEl.innerHTML = latestConflictItemsHtml;
+      document.getElementById('conflictsModal').classList.add('open');
+    }
+
+    function closeConflictsModal() {
+      var m = document.getElementById('conflictsModal');
+      if (m) m.classList.remove('open');
+    }
+
+    function handleConflictsBackdropClick(event) {
+      if (event.target && event.target.id === 'conflictsModal') {
+        closeConflictsModal();
+      }
+    }
+
     document.addEventListener('keydown', function(event) {
       if (event.key === 'Escape') {
         closeClearModal();
         closeNoticeModal();
+        closeConflictsModal();
       }
     });
 
@@ -2113,6 +2230,14 @@
 
       var cellMap = buildCellMap();
 
+      var slotOrder = {};
+      var lessonIdx = 0;
+      for (var sIdx = 0; sIdx < SLOTS.length; sIdx++) {
+        if (!SLOTS[sIdx].breakRow && SLOTS[sIdx].id) {
+          slotOrder[SLOTS[sIdx].id] = lessonIdx++;
+        }
+      }
+
       var conflicts = [];
       var keys = Object.keys(cellMap);
       for (var c = 0; c < keys.length; c++) {
@@ -2120,7 +2245,44 @@
         var list = cellMap[key];
         if (list.length > 1) {
           var parts = key.split('-');
-          conflicts.push({ day: DAYS[parts[0]], slot: parts[1], entries: list });
+          conflicts.push({
+            dayCode: parts[0],
+            day: DAYS[parts[0]],
+            slot: parts[1],
+            slotOrder: slotOrder[parts[1]] !== undefined ? slotOrder[parts[1]] : 999,
+            entries: list
+          });
+        }
+      }
+
+      // Agrupa horários consecutivos no mesmo dia com o mesmo conjunto de disciplinas em choque
+      var groupedConflicts = [];
+      for (var ci = 0; ci < conflicts.length; ci++) {
+        var cf = conflicts[ci];
+        var sig = cf.entries.map(function(en) {
+          return String(en.subj.id) + ':' + String(en.offer && en.offer.label ? en.offer.label : '');
+        }).sort().join('|');
+        var groupKey = cf.dayCode + '||' + sig;
+
+        var merged = null;
+        for (var gi = 0; gi < groupedConflicts.length; gi++) {
+          var g = groupedConflicts[gi];
+          if (g.groupKey === groupKey && g.lastOrder !== null && cf.slotOrder === g.lastOrder + 1) {
+            merged = g;
+            break;
+          }
+        }
+        if (merged) {
+          merged.slots.push(cf.slot);
+          merged.lastOrder = cf.slotOrder;
+        } else {
+          groupedConflicts.push({
+            groupKey: groupKey,
+            day: cf.day,
+            slots: [cf.slot],
+            lastOrder: cf.slotOrder,
+            entries: cf.entries
+          });
         }
       }
 
@@ -2134,19 +2296,29 @@
         cBox.className = 'conflict-panel ok';
         cBox.innerHTML = '<h3>✅ Nenhum conflito de horário entre as matérias ativas!</h3>';
       } else {
+        var hasOverflow = groupedConflicts.length > 2;
         cBox.style.display = 'block';
-        cBox.className = 'conflict-panel';
-        var conflictItems = conflicts.map(function(cf) {
-          var names = cf.entries.map(function(en) {
-            var isO = (en.subj.category || 'obr') === 'obr';
-            var tag = isO ? 'Obrig. ' + getPriorityLabel(en.subj) : 'Optativa';
-            var altTip = en.subj.offers.length > 1 ? ' [tem ' + en.subj.offers.length + ' turmas!]' : '';
-            return escapeHtml(en.subj.code) + ' (' + escapeHtml(en.offer.label) + ' • ' + escapeHtml(tag) + escapeHtml(altTip) + ')';
-          }).join(' ⚔️ ');
-          return '<li><strong>' + escapeHtml(cf.day) + ' (' + escapeHtml(cf.slot) + ')</strong>: ' + names + '</li>';
+        cBox.className = 'conflict-panel' + (hasOverflow ? ' is-capped has-overflow' : '');
+        var conflictItems = groupedConflicts.map(function(g) {
+          var slotLabel = g.slots.length > 1
+            ? (g.slots[0][0] === g.slots[g.slots.length - 1][0]
+                ? g.slots[0][0] + g.slots.map(function(s) { return s.slice(1); }).join('')
+                : g.slots.join(' + '))
+            : g.slots[0];
+          var chips = g.entries.map(function(en) {
+            var namePart = en.subj.name ? ' - ' + escapeHtml(en.subj.name) : '';
+            var turmaPart = en.offer && en.offer.label ? ' (' + escapeHtml(en.offer.label) + ')' : '';
+            return '<span class="conflict-subj-chip"><strong>' + escapeHtml(en.subj.code) + namePart + turmaPart + '</strong></span>';
+          }).join('<span class="conflict-vs">⚔️</span>');
+          return '<li class="conflict-item"><span class="conflict-slot-badge">' + escapeHtml(g.day) + ' · ' + escapeHtml(slotLabel) + '</span><div class="conflict-pair-row">' + chips + '</div></li>';
         }).join('');
+        latestConflictItemsHtml = conflictItems;
+        latestConflictSummaryText = conflicts.length + ' choque(s) de horário em ' + groupedConflicts.length + ' bloco(s).';
         cBox.innerHTML =
-          '<h3>🚨 Atenção: ' + conflicts.length + ' choque(s) de horário encontrado(s)!</h3>' +
+          '<div class="conflict-header">' +
+            '<h3>🚨 Atenção: ' + conflicts.length + ' choque(s) de horário encontrado(s)!</h3>' +
+            '<button type="button" class="conflict-expand-btn" onclick="openConflictsModal()">🔍 Ver todos (' + groupedConflicts.length + ')</button>' +
+          '</div>' +
           '<ul>' + conflictItems + '</ul>';
       }
 
