@@ -785,28 +785,6 @@
       markSessionBannerSeen();
       var banner = document.getElementById('sessionBanner');
       if (banner) banner.classList.remove('pulse');
-      var totalHours = 0;
-      var breakdown = {};
-      for (var h = 0; h < subjects.length; h++) {
-        if (!subjects[h].active) continue;
-        var wOpt = getSubjectWorkloadOption(subjects[h]);
-        totalHours += wOpt.hours;
-        breakdown[wOpt.key] = (breakdown[wOpt.key] || 0) + 1;
-      }
-      var hoursBadge = document.getElementById('totalHoursBadge');
-      if (hoursBadge) {
-        var parts = WORKLOAD_OPTIONS
-          .filter(function(o) { return !!breakdown[o.key]; })
-          .map(function(o) { return o.label + ' (×' + breakdown[o.key] + ')'; });
-        var tip = parts.length
-          ? 'Total das ativas: ' + totalHours + 'h — ' + parts.join(' · ')
-          : 'Nenhuma disciplina ativa na grade';
-        if (conflicts.length > 0) tip += ' (há conflitos de horário)';
-        hoursBadge.title = tip;
-        hoursBadge.className = 'hours-pill' + (conflicts.length > 0 ? ' has-conflict' : '');
-        hoursBadge.textContent = '⏱️ Total: ' + totalHours + 'h' + (conflicts.length > 0 ? ' ⚠️' : '');
-      }
-
       syncSessionBannerUI();
     }
 
@@ -993,7 +971,7 @@
       return 96;
     }
 
-    function checkWorkloadScheduleMismatch() {
+    function getWorkloadScheduleMismatch() {
       var selectedHours = Number(document.getElementById('workloadHours').value);
       var slotCounts = [];
       var hasError = false;
@@ -1007,15 +985,51 @@
         }
         slotCounts.push(res.slots.length);
       }
-      if (hasError || !slotCounts.length) return;
+      if (hasError || !slotCounts.length) return null;
       var maxSlots = Math.max.apply(null, slotCounts);
       var estimated = estimateSlotsWorkloadHours(maxSlots);
       if (estimated && estimated !== selectedHours) {
-        openNoticeModal(
-          '⚠️ Divergência de carga horária',
-          'Você selecionou ' + selectedHours + 'h, mas o horário informado (' + maxSlots + ' aula(s)/semana) equivale a ~' + estimated + 'h. Confirme se é isso mesmo antes de salvar.'
-        );
+        return {
+          selectedHours: selectedHours,
+          maxSlots: maxSlots,
+          estimated: estimated,
+          message: 'Carga horária (' + selectedHours + 'h) não bate com o horário informado (' + maxSlots + ' aula(s)/semana ≈ ' + estimated + 'h). Ajuste um dos dois para salvar.'
+        };
       }
+      return null;
+    }
+
+    function syncWorkloadSaveLock() {
+      var mismatch = getWorkloadScheduleMismatch();
+      var saveBtn = document.getElementById('saveSubjectBtn');
+      var wlSelect = document.getElementById('workloadHours');
+      var formError = document.getElementById('formError');
+      if (saveBtn) saveBtn.disabled = !!mismatch;
+      if (wlSelect) wlSelect.classList.toggle('field-err', !!mismatch);
+      if (formError && !formError.classList.contains('show')) {
+        // não sobrescreve outros erros já exibidos
+      }
+      var hintId = 'workloadLockHint';
+      var hintEl = document.getElementById(hintId);
+      if (!hintEl && wlSelect && wlSelect.parentNode) {
+        hintEl = document.createElement('div');
+        hintEl.id = hintId;
+        hintEl.style.cssText = 'margin-top:3px;font-size:0.67rem;font-weight:600;color:var(--danger-soft-text);display:none;';
+        wlSelect.parentNode.appendChild(hintEl);
+      }
+      if (hintEl) {
+        if (mismatch) {
+          hintEl.textContent = '🔒 ' + mismatch.message;
+          hintEl.style.display = 'block';
+        } else {
+          hintEl.textContent = '';
+          hintEl.style.display = 'none';
+        }
+      }
+    }
+
+    function checkWorkloadScheduleMismatch() {
+      syncWorkloadSaveLock();
     }
 
     function getWeight(subj) {
@@ -1155,6 +1169,7 @@
       }
       box.className = 'preview-box';
       box.textContent = lines.length ? '✔️ ' + lines.join(' | ') : 'Preencha ao menos uma turma (ex: T01 -> 2T12)...';
+      syncWorkloadSaveLock();
     }
 
     function save() {
@@ -1218,6 +1233,7 @@
       document.getElementById('saveSubjectBtn').textContent = '+ Salvar Disciplina';
       document.getElementById('cancelEditBtn').style.display = 'none';
       syncEditFocusState();
+      syncWorkloadSaveLock();
       render();
     }
 
@@ -1269,6 +1285,13 @@
 
       if (!offerList.length) {
         showFormError('Informe o horário de pelo menos uma turma.');
+        return;
+      }
+
+      var mismatch = getWorkloadScheduleMismatch();
+      if (mismatch) {
+        syncWorkloadSaveLock();
+        showFormError(mismatch.message);
         return;
       }
 
