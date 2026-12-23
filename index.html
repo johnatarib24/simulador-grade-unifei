@@ -493,6 +493,7 @@
           <option value="8">8h</option>
           <option value="16">16h</option>
           <option value="32">32h</option>
+          <option value="48">48h</option>
           <option value="64" selected>64h</option>
           <option value="96">96h</option>
         </select>
@@ -921,11 +922,12 @@
       { key: '8', hours: 8, kind: 'teo', label: '8h' },
       { key: '16', hours: 16, kind: 'teo', label: '16h' },
       { key: '32', hours: 32, kind: 'teo', label: '32h' },
+      { key: '48', hours: 48, kind: 'teo', label: '48h' },
       { key: '64', hours: 64, kind: 'teo', label: '64h' },
       { key: '96', hours: 96, kind: 'teo', label: '96h' }
     ];
 
-    var VALID_WORKLOADS = [96, 64, 32, 16, 8];
+    var VALID_WORKLOADS = [96, 64, 48, 32, 16, 8];
 
     function getWorkloadOption(keyOrHours, fallbackKind) {
       var raw = String(keyOrHours == null ? '' : keyOrHours).toLowerCase().trim();
@@ -967,6 +969,7 @@
       if (n <= 0) return null;
       if (n === 1) return 16;
       if (n === 2) return 32;
+      if (n === 3) return 48;
       if (n <= 4) return 64;
       return 96;
     }
@@ -993,7 +996,7 @@
           selectedHours: selectedHours,
           maxSlots: maxSlots,
           estimated: estimated,
-          message: 'Carga horária (' + selectedHours + 'h) não bate com o horário informado (' + maxSlots + ' aula(s)/semana ≈ ' + estimated + 'h). Ajuste um dos dois para salvar.'
+          message: 'Carga horária (' + selectedHours + 'h) difere do padrão (' + maxSlots + ' aula(s)/semana ≈ ' + estimated + 'h).'
         };
       }
       return null;
@@ -1003,23 +1006,19 @@
       var mismatch = getWorkloadScheduleMismatch();
       var saveBtn = document.getElementById('saveSubjectBtn');
       var wlSelect = document.getElementById('workloadHours');
-      var formError = document.getElementById('formError');
-      if (saveBtn) saveBtn.disabled = !!mismatch;
-      if (wlSelect) wlSelect.classList.toggle('field-err', !!mismatch);
-      if (formError && !formError.classList.contains('show')) {
-        // não sobrescreve outros erros já exibidos
-      }
+      if (saveBtn) saveBtn.disabled = false;
+      if (wlSelect) wlSelect.classList.remove('field-err');
       var hintId = 'workloadLockHint';
       var hintEl = document.getElementById(hintId);
       if (!hintEl && wlSelect && wlSelect.parentNode) {
         hintEl = document.createElement('div');
         hintEl.id = hintId;
-        hintEl.style.cssText = 'margin-top:3px;font-size:0.67rem;font-weight:600;color:var(--danger-soft-text);display:none;';
+        hintEl.style.cssText = 'margin-top:3px;padding:3px 6px;border-radius:5px;font-size:0.67rem;font-weight:600;background:var(--warn-bg);border:1px solid var(--warn-border);color:var(--warn-text);display:none;';
         wlSelect.parentNode.appendChild(hintEl);
       }
       if (hintEl) {
         if (mismatch) {
-          hintEl.textContent = '🔒 ' + mismatch.message;
+          hintEl.textContent = '⚠️ Atenção: ' + mismatch.selectedHours + 'h difere do padrão (' + mismatch.maxSlots + ' aula(s)/sem ≈ ' + mismatch.estimated + 'h). Quer mesmo salvar assim (ex: quinzenal)?';
           hintEl.style.display = 'block';
         } else {
           hintEl.textContent = '';
@@ -1288,12 +1287,7 @@
         return;
       }
 
-      var mismatch = getWorkloadScheduleMismatch();
-      if (mismatch) {
-        syncWorkloadSaveLock();
-        showFormError(mismatch.message);
-        return;
-      }
+      syncWorkloadSaveLock();
 
       if (editingSubjectId !== null) {
         for (var j = 0; j < subjects.length; j++) {
